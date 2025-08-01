@@ -10,7 +10,9 @@ class DrawingBoard extends StatefulWidget {
 class DrawingBoardState extends State<DrawingBoard> {
   List<DrawnLine> lines = [];
   DrawnLine? currentLine;
-  Color strokeColor = Colors.black;
+
+  // Default drawing color changed to white
+  Color strokeColor = Colors.white;
   double strokeWidth = 3.0;
 
   void changeColor(Color color) {
@@ -54,9 +56,12 @@ class DrawingBoardState extends State<DrawingBoard> {
         currentLine = null;
       },
       child: RepaintBoundary(
-        child: CustomPaint(
-          painter: DrawingPainter(lines),
-          size: Size.infinite,
+        child: Container(
+          color: Colors.black, // Black background
+          child: CustomPaint(
+            painter: DrawingPainter(lines),
+            size: Size.infinite,
+          ),
         ),
       ),
     );
