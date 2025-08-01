@@ -1,99 +1,98 @@
 import 'package:flutter/material.dart';
 
 class DrawingBoard extends StatefulWidget {
-  const DrawingBoard({Key? key}) : super(key: key);
+  const DrawingBoard({super.key});
 
   @override
   DrawingBoardState createState() => DrawingBoardState();
 }
 
 class DrawingBoardState extends State<DrawingBoard> {
-  final ValueNotifier<List<Stroke>> strokesNotifier = ValueNotifier([]);
-  Stroke? _currentStroke;
-
-  Color selectedColor = Colors.black;
-  double selectedWidth = 3.0;
+  List<DrawnLine> lines = [];
+  DrawnLine? currentLine;
+  Color strokeColor = Colors.black;
+  double strokeWidth = 3.0;
 
   void changeColor(Color color) {
-    selectedColor = color;
+    setState(() => strokeColor = color);
   }
 
   void changeStrokeWidth(double width) {
-    selectedWidth = width;
+    setState(() => strokeWidth = width);
   }
 
   void undo() {
-    if (strokesNotifier.value.isNotEmpty) {
-      strokesNotifier.value = List.from(strokesNotifier.value)..removeLast();
+    if (lines.isNotEmpty) {
+      setState(() => lines.removeLast());
     }
   }
 
   void clearBoard() {
-    strokesNotifier.value = [];
+    setState(() {
+      lines.clear();
+      currentLine = null;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: GestureDetector(
-        onPanStart: (details) {
-          _currentStroke = Stroke(
-            path: Path()..moveTo(details.localPosition.dx, details.localPosition.dy),
-            paint: Paint()
-              ..color = selectedColor
-              ..strokeWidth = selectedWidth
-              ..style = PaintingStyle.stroke
-              ..strokeCap = StrokeCap.round
-              ..isAntiAlias = true,
-          );
-        },
-        onPanUpdate: (details) {
-          _currentStroke?.path.lineTo(details.localPosition.dx, details.localPosition.dy);
-          strokesNotifier.notifyListeners();
-        },
-        onPanEnd: (_) {
-          if (_currentStroke != null) {
-            strokesNotifier.value = List.from(strokesNotifier.value)..add(_currentStroke!);
-            _currentStroke = null;
-          }
-        },
-        child: ValueListenableBuilder<List<Stroke>>(
-          valueListenable: strokesNotifier,
-          builder: (context, strokes, _) {
-            return CustomPaint(
-              painter: DrawingPainter(strokes: strokes, currentStroke: _currentStroke),
-              child: Container(),
-            );
-          },
+    return GestureDetector(
+      onPanStart: (details) {
+        setState(() {
+          final point = details.localPosition;
+          currentLine = DrawnLine([point], strokeColor, strokeWidth);
+          lines.add(currentLine!);
+        });
+      },
+      onPanUpdate: (details) {
+        setState(() {
+          final point = details.localPosition;
+          currentLine?.points.add(point);
+        });
+      },
+      onPanEnd: (_) {
+        currentLine = null;
+      },
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: DrawingPainter(lines),
+          size: Size.infinite,
         ),
       ),
     );
   }
 }
 
-class Stroke {
-  final Path path;
-  final Paint paint;
+class DrawnLine {
+  List<Offset> points;
+  final Color color;
+  final double strokeWidth;
 
-  Stroke({required this.path, required this.paint});
+  DrawnLine(this.points, this.color, this.strokeWidth);
 }
 
 class DrawingPainter extends CustomPainter {
-  final List<Stroke> strokes;
-  final Stroke? currentStroke;
+  final List<DrawnLine> lines;
 
-  DrawingPainter({required this.strokes, required this.currentStroke});
+  DrawingPainter(this.lines);
 
   @override
   void paint(Canvas canvas, Size size) {
-    for (final stroke in strokes) {
-      canvas.drawPath(stroke.path, stroke.paint);
-    }
-    if (currentStroke != null) {
-      canvas.drawPath(currentStroke!.path, currentStroke!.paint);
+    for (var line in lines) {
+      final paint = Paint()
+        ..color = line.color
+        ..strokeWidth = line.strokeWidth
+        ..strokeCap = StrokeCap.round
+        ..isAntiAlias = true;
+
+      for (int i = 0; i < line.points.length - 1; i++) {
+        final p1 = line.points[i];
+        final p2 = line.points[i + 1];
+        canvas.drawLine(p1, p2, paint);
+      }
     }
   }
 
   @override
-  bool shouldRepaint(DrawingPainter oldDelegate) => true;
+  bool shouldRepaint(CustomPainter oldDelegate) => true;
 }
