@@ -1,5 +1,5 @@
 name: digital_board_app
-description: A new Flutter project.
+description: A high-performance digital drawing board optimized for 4K displays.
 
 publish_to: 'none'
 
@@ -16,6 +16,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_lints: ^6.0.0
 
 flutter:
   uses-material-design: true

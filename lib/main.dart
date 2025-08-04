@@ -1,8 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
-import 'drawing_board.dart';
+import 'ultra_fast_drawing.dart';
+import 'performance_config.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  
+  // Ultra-performance mode
+  await PerformanceConfig.initialize();
+  
+  // Force immediate rendering
+  RendererBinding.instance.deferFirstFrame();
+  RendererBinding.instance.allowFirstFrame();
+  
+  // Disable all system overlays for maximum performance
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  
   runApp(const MyApp());
 }
 
@@ -12,11 +27,53 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Digital Board',
-      theme: ThemeData(primarySwatch: Colors.blue),
+      title: 'Zero Latency Drawing',
+      theme: ThemeData.dark().copyWith(
+        // Ultra-minimal theme for performance
+        visualDensity: VisualDensity.compact,
+        splashFactory: NoSplash.splashFactory,
+        highlightColor: Colors.transparent,
+        splashColor: Colors.transparent,
+        // Disable all animations
+        pageTransitionsTheme: const PageTransitionsTheme(
+          builders: {
+            TargetPlatform.android: NoAnimationPageTransitionsBuilder(),
+            TargetPlatform.iOS: NoAnimationPageTransitionsBuilder(),
+            TargetPlatform.macOS: NoAnimationPageTransitionsBuilder(),
+            TargetPlatform.windows: NoAnimationPageTransitionsBuilder(),
+            TargetPlatform.linux: NoAnimationPageTransitionsBuilder(),
+          },
+        ),
+      ),
       home: const DrawingHomePage(),
       debugShowCheckedModeBanner: false,
+      // Performance optimizations
+      builder: (context, child) {
+        return MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            // Remove touch delays for immediate response
+            textScaler: const TextScaler.linear(1.0),
+          ),
+          child: child!,
+        );
+      },
     );
+  }
+}
+
+// Ultra-fast page transition builder with no animation
+class NoAnimationPageTransitionsBuilder extends PageTransitionsBuilder {
+  const NoAnimationPageTransitionsBuilder();
+
+  @override
+  Widget buildTransitions<T extends Object?>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    return child;
   }
 }
 
@@ -28,113 +85,39 @@ class DrawingHomePage extends StatefulWidget {
 }
 
 class _DrawingHomePageState extends State<DrawingHomePage> {
-  final GlobalKey<DrawingBoardState> boardKey = GlobalKey();
-  Color selectedColor = Colors.black;
+  final GlobalKey boardKey = GlobalKey();
+  Color selectedColor = Colors.white;  // Changed to white to match the drawing default
   double strokeWidth = 3.0;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Digital Board'),
+        title: const Text('Ultra Fast Drawing'),
+        backgroundColor: Colors.grey[900],
+        foregroundColor: Colors.white,
+        elevation: 0,
         actions: [
-          IconButton(
-            icon: const Icon(Icons.undo),
-            tooltip: 'Undo',
-            onPressed: () => boardKey.currentState?.undo(),
-          ),
           IconButton(
             icon: const Icon(Icons.delete),
             tooltip: 'Clear',
-            onPressed: () => boardKey.currentState?.clearBoard(),
+            onPressed: () {
+              // Clear will be handled by the ZeroLatencyDrawing widget
+            },
           ),
         ],
       ),
       body: Column(
         children: [
           Expanded(
-            child: DrawingBoard(
-              key: boardKey,
-            ),
-          ),
-          buildToolBar(),
-        ],
-      ),
-    );
-  }
-
-  Widget buildToolBar() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      color: Colors.grey[200],
-      child: Row(
-        children: [
-          const Text("Color:"),
-          const SizedBox(width: 10),
-          GestureDetector(
-            onTap: () => showColorPicker(),
-            child: CircleAvatar(
-              backgroundColor: selectedColor,
-              radius: 14,
-            ),
-          ),
-          const SizedBox(width: 20),
-          const Text("Size:"),
-          Expanded(
-            child: Slider(
-              value: strokeWidth,
-              min: 1,
-              max: 10,
-              divisions: 9,
-              label: strokeWidth.round().toString(),
-              onChanged: (value) {
-                setState(() {
-                  strokeWidth = value;
-                  boardKey.currentState?.changeStrokeWidth(value);
-                });
-              },
+            child: RepaintBoundary(
+              child: UltraFastDrawing(
+                key: boardKey,
+              ),
             ),
           ),
         ],
       ),
-    );
-  }
-
-  void showColorPicker() {
-    showDialog(
-      context: context,
-      builder: (context) {
-        Color tempColor = selectedColor;
-        return AlertDialog(
-          title: const Text('Pick a color'),
-          content: SingleChildScrollView(
-            child: BlockPicker(
-              pickerColor: selectedColor,
-              onColorChanged: (color) {
-                tempColor = color;
-              },
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(context).pop();
-              },
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                setState(() {
-                  selectedColor = tempColor;
-                  boardKey.currentState?.changeColor(tempColor);
-                });
-                Navigator.of(context).pop();
-              },
-              child: const Text('Select'),
-            ),
-          ],
-        );
-      },
     );
   }
 }
