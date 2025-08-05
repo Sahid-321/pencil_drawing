@@ -26,6 +26,10 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
   // Raw pointer tracking for true position
   Offset? _lastRawPosition;
   
+  // PALM REJECTION: Track multiple pointers for 64-point panels
+  Map<int, TouchInfo> _activePointers = {};
+  int? _drawingPointer;
+  
   @override
   void initState() {
     super.initState();
@@ -57,6 +61,106 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     
     // FORCE IMMEDIATE UPDATE: setState with immediate effect
     setState(() {});
+  }
+  
+  // PALM REJECTION: Detect palm touches on 64-point panels
+  bool _isPalmTouch(PointerEvent event) {
+    // Large contact area indicates palm
+    if (event.size > 20.0) {
+      print('PALM REJECTED: Large size=${event.size}');
+      return true;
+    }
+    
+    // High pressure with large size is likely palm
+    if (event.pressure > 0.7 && event.size > 15.0) {
+      print('PALM REJECTED: High pressure=${event.pressure}, size=${event.size}');
+      return true;
+    }
+    
+    // Multiple simultaneous large touches indicate palm + stylus/finger
+    int largeTouches = 0;
+    for (var touch in _activePointers.values) {
+      if (touch.size > 12.0) largeTouches++;
+    }
+    if (largeTouches > 0 && event.size > 10.0) {
+      print('PALM REJECTED: Multiple large touches detected');
+      return true;
+    }
+    
+    // Very wide contact pattern (palm resting)
+    if (event.size > 18.0 && event.pressure < 0.3) {
+      print('PALM REJECTED: Wide contact with low pressure');
+      return true;
+    }
+    
+    return false;
+  }
+  
+  // ENHANCED POINTER HANDLERS with palm rejection
+  void _handlePointerDown(PointerDownEvent event) {
+    // Store touch information
+    _activePointers[event.pointer] = TouchInfo(
+      pointer: event.pointer,
+      position: event.localPosition,
+      size: event.size,
+      pressure: event.pressure,
+      startTime: DateTime.now().millisecondsSinceEpoch,
+    );
+    
+    // Check for palm rejection
+    if (_isPalmTouch(event)) {
+      return; // Ignore palm touches completely
+    }
+    
+    // If no drawing pointer is active, start drawing with this one
+    if (_drawingPointer == null && !_isDrawing) {
+      _drawingPointer = event.pointer;
+      final position = event.localPosition;
+      _startDrawing(position);
+    }
+  }
+  
+  void _handlePointerMove(PointerMoveEvent event) {
+    // Update touch information
+    if (_activePointers.containsKey(event.pointer)) {
+      _activePointers[event.pointer] = _activePointers[event.pointer]!.copyWith(
+        position: event.localPosition,
+        size: event.size,
+        pressure: event.pressure,
+      );
+    }
+    
+    // Only draw with the designated drawing pointer
+    if (_isDrawing && event.pointer == _drawingPointer) {
+      // Double-check for palm rejection during movement
+      if (_isPalmTouch(event)) {
+        print('PALM DETECTED during drawing - stopping');
+        _endDrawing();
+        return;
+      }
+      
+      final position = event.localPosition;
+      _updateDrawing(position);
+    }
+  }
+  
+  void _handlePointerUp(PointerUpEvent event) {
+    // Remove from active pointers
+    _activePointers.remove(event.pointer);
+    
+    // If this was the drawing pointer, end drawing
+    if (event.pointer == _drawingPointer) {
+      _endDrawing();
+      _drawingPointer = null;
+    }
+  }
+  
+  void _handlePointerCancel(PointerCancelEvent event) {
+    _activePointers.remove(event.pointer);
+    if (event.pointer == _drawingPointer) {
+      _endDrawing();
+      _drawingPointer = null;
+    }
   }
 
   void changeColor(Color color) {
@@ -91,24 +195,10 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
       backgroundColor: Colors.black,
       body: Listener(
         behavior: HitTestBehavior.opaque,
-        onPointerDown: (PointerDownEvent event) {
-          // IMMEDIATE RESPONSE: Start drawing instantly
-          final position = event.localPosition;
-          _startDrawing(position);
-        },
-        onPointerMove: (PointerMoveEvent event) {
-          if (_isDrawing) {
-            // ZERO-DELAY TRACKING: Update immediately on every move
-            final position = event.localPosition;
-            _updateDrawing(position);
-          }
-        },
-        onPointerUp: (PointerUpEvent event) {
-          _endDrawing();
-        },
-        onPointerCancel: (PointerCancelEvent event) {
-          _endDrawing();
-        },
+        onPointerDown: _handlePointerDown,
+        onPointerMove: _handlePointerMove,
+        onPointerUp: _handlePointerUp,
+        onPointerCancel: _handlePointerCancel,
         child: Container(
           width: double.infinity,
           height: double.infinity,
@@ -133,11 +223,16 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
             heroTag: "debug",
             mini: true,
             onPressed: () {
-              print('=== INSTANT DRAWING DEBUG ===');
+              print('=== PALM REJECTION DRAWING DEBUG ===');
               print('Completed strokes: ${strokes.length}');
               print('Current stroke points: ${currentStroke.length}');
               print('Is drawing: $_isDrawing');
+              print('Drawing pointer: $_drawingPointer');
+              print('Active pointers: ${_activePointers.length}');
               print('Last raw position: $_lastRawPosition');
+              for (var touch in _activePointers.values) {
+                print('Pointer ${touch.pointer}: size=${touch.size}, pressure=${touch.pressure}');
+              }
               for (int i = 0; i < strokes.length; i++) {
                 print('Stroke $i has ${strokes[i].length} points');
               }
@@ -234,8 +329,39 @@ class InstantDrawPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(InstantDrawPainter oldDelegate) {
-    // Always repaint for instant visibility
+  bool shouldRepaint(ShadowEffectPainter oldDelegate) {
+    // Always repaint for shadow effect
     return true;
+  }
+}
+
+// TOUCH INFO: Store touch data for palm rejection
+class TouchInfo {
+  final int pointer;
+  final Offset position;
+  final double size;
+  final double pressure;
+  final int startTime;
+
+  TouchInfo({
+    required this.pointer,
+    required this.position,
+    required this.size,
+    required this.pressure,
+    required this.startTime,
+  });
+
+  TouchInfo copyWith({
+    Offset? position,
+    double? size,
+    double? pressure,
+  }) {
+    return TouchInfo(
+      pointer: this.pointer,
+      position: position ?? this.position,
+      size: size ?? this.size,
+      pressure: pressure ?? this.pressure,
+      startTime: this.startTime,
+    );
   }
 }
