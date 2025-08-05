@@ -26,6 +26,18 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
   // Raw pointer tracking for true position
   Offset? _lastRawPosition;
   
+  // Palm rejection for 64-point touch panels
+  final Set<int> _activePointers = <int>{};
+  final Map<int, DateTime> _pointerStartTimes = <int, DateTime>{};
+  final Map<int, Offset> _pointerStartPositions = <int, Offset>{};
+  final Map<int, double> _pointerSizes = <int, double>{};
+  final Set<int> _rejectedPointers = <int>{};
+  int? _drawingPointer; // Track which pointer is drawing
+  
+  // Palm rejection constants for 4K 64-point panels
+  static const double _palmSizeThreshold = 25.0; // Reject large touches
+  static const int _maxSimultaneousTouches = 1; // Only allow single touch drawing
+  
   @override
   void initState() {
     super.initState();
@@ -84,7 +96,69 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
       strokes.clear();
       currentStroke.clear();
       _isDrawing = false;
+      _activePointers.clear();
+      _pointerStartTimes.clear();
+      _pointerStartPositions.clear();
+      _pointerSizes.clear();
+      _rejectedPointers.clear();
+      _drawingPointer = null;
     });
+  }
+
+  // Pure palm rejection logic for 4K 64-point touch panels
+  bool _isPalmTouch(PointerEvent event) {
+    final pointerId = event.pointer;
+    
+    // If already rejected, keep rejecting
+    if (_rejectedPointers.contains(pointerId)) {
+      return true;
+    }
+    
+    // Track new pointers
+    if (event is PointerDownEvent) {
+      final currentTime = DateTime.now();
+      _pointerStartTimes[pointerId] = currentTime;
+      _pointerStartPositions[pointerId] = event.localPosition;
+      _pointerSizes[pointerId] = event.size;
+      _activePointers.add(pointerId);
+      
+      // REJECT large touches immediately (palm detection)
+      if (event.size > _palmSizeThreshold) {
+        _rejectedPointers.add(pointerId);
+        return true;
+      }
+      
+      // REJECT if already drawing with another pointer (prevent multi-touch)
+      if (_drawingPointer != null && _drawingPointer != pointerId) {
+        _rejectedPointers.add(pointerId);
+        return true;
+      }
+      
+      // REJECT if too many simultaneous touches
+      if (_activePointers.length > _maxSimultaneousTouches) {
+        _rejectedPointers.add(pointerId);
+        return true;
+      }
+      
+      // Allow this touch for drawing
+      return false;
+    }
+    
+    // For move events, check if touch size becomes large (palm)
+    if (event is PointerMoveEvent) {
+      if (event.size > _palmSizeThreshold) {
+        _rejectedPointers.add(pointerId);
+        return true;
+      }
+      
+      // Only allow movement if this is the drawing pointer
+      if (_drawingPointer != null && pointerId != _drawingPointer) {
+        return true;
+      }
+    }
+    
+    // Allow valid touches
+    return false;
   }
 
   @override
@@ -94,22 +168,64 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
       body: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (PointerDownEvent event) {
-          // Get LOCAL position relative to canvas
-          final position = event.localPosition;
-          _startDrawing(position);
+          // PURE PALM REJECTION - Block all palm touches completely
+          if (_isPalmTouch(event)) {
+            return; // Completely ignore palm touches
+          }
+          
+          // Set this as the drawing pointer if none is active
+          if (_drawingPointer == null) {
+            _drawingPointer = event.pointer;
+            
+            // Get LOCAL position relative to canvas (ORIGINAL LOGIC)
+            final position = event.localPosition;
+            _startDrawing(position);
+          }
         },
         onPointerMove: (PointerMoveEvent event) {
-          if (_isDrawing) {
+          // PURE PALM REJECTION - Block all palm movement
+          if (_isPalmTouch(event)) {
+            return; // Completely ignore palm movement
+          }
+          
+          // ORIGINAL DRAWING LOGIC - Only from the active drawing pointer
+          if (_isDrawing && event.pointer == _drawingPointer) {
             // Use LOCAL position for correct coordinates
             final position = event.localPosition;
             _updateDrawing(position);
           }
         },
         onPointerUp: (PointerUpEvent event) {
-          _endDrawing();
+          final pointerId = event.pointer;
+          
+          // Clean up tracking data for palm rejection
+          _activePointers.remove(pointerId);
+          _pointerStartTimes.remove(pointerId);
+          _pointerStartPositions.remove(pointerId);
+          _pointerSizes.remove(pointerId);
+          _rejectedPointers.remove(pointerId);
+          
+          // End drawing only if this was the drawing pointer
+          if (pointerId == _drawingPointer) {
+            _endDrawing();
+            _drawingPointer = null; // Allow new drawing sessions
+          }
         },
         onPointerCancel: (PointerCancelEvent event) {
-          _endDrawing();
+          final pointerId = event.pointer;
+          
+          // Clean up tracking data for palm rejection
+          _activePointers.remove(pointerId);
+          _pointerStartTimes.remove(pointerId);
+          _pointerStartPositions.remove(pointerId);
+          _pointerSizes.remove(pointerId);
+          _rejectedPointers.remove(pointerId);
+          
+          // End drawing only if this was the drawing pointer
+          if (pointerId == _drawingPointer) {
+            _endDrawing();
+            _drawingPointer = null; // Allow new drawing sessions
+          }
         },
         child: Container(
           width: double.infinity,
