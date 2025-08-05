@@ -51,14 +51,12 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
   }
   
   void _addDirectPoint(Offset newPoint) {
-    // ULTRA DIRECT: Track raw position and add immediately
+    // IMMEDIATE POINT ADDITION: Add and render instantly
     _lastRawPosition = newPoint;
     currentStroke.add(newPoint);
     
-    // IMMEDIATE REPAINT: Use setState but minimize work
-    if (mounted) {
-      setState(() {});
-    }
+    // FORCE IMMEDIATE UPDATE: setState with immediate effect
+    setState(() {});
   }
 
   void changeColor(Color color) {
@@ -94,13 +92,13 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
       body: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (PointerDownEvent event) {
-          // Get LOCAL position relative to canvas
+          // IMMEDIATE RESPONSE: Start drawing instantly
           final position = event.localPosition;
           _startDrawing(position);
         },
         onPointerMove: (PointerMoveEvent event) {
           if (_isDrawing) {
-            // Use LOCAL position for correct coordinates
+            // ZERO-DELAY TRACKING: Update immediately on every move
             final position = event.localPosition;
             _updateDrawing(position);
           }
@@ -114,9 +112,11 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
         child: Container(
           width: double.infinity,
           height: double.infinity,
-          child: RepaintBoundary(
+          child: Container(
+            width: double.infinity,
+            height: double.infinity,
             child: CustomPaint(
-              painter: FastPainter(
+              painter: InstantDrawPainter(
                 strokes: strokes,
                 currentStroke: currentStroke,
                 fastPaint: _fastPaint,
@@ -133,7 +133,7 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
             heroTag: "debug",
             mini: true,
             onPressed: () {
-              print('=== RAW POINTER TRACKING DEBUG ===');
+              print('=== INSTANT DRAWING DEBUG ===');
               print('Completed strokes: ${strokes.length}');
               print('Current stroke points: ${currentStroke.length}');
               print('Is drawing: $_isDrawing');
@@ -155,16 +155,14 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     );
   }
   
-  // Raw pointer touch handling for true hardware position
+  // INSTANT VISIBLE touch handling
   void _startDrawing(Offset position) {
     _isDrawing = true;
     _lastRawPosition = position;
     currentStroke = [position];
     
-    // IMMEDIATE RENDER: Force update
-    if (mounted) {
-      setState(() {});
-    }
+    // IMMEDIATE VISIBLE UPDATE: Show line instantly
+    setState(() {});
   }
   
   void _updateDrawing(Offset position) {
@@ -178,9 +176,7 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     
     if (currentStroke.isNotEmpty) {
       strokes.add(List.from(currentStroke));
-      if (mounted) {
-        setState(() {});
-      }
+      setState(() {});
     }
     
     currentStroke.clear();
@@ -188,12 +184,13 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
   }
 }
 
-class FastPainter extends CustomPainter {
+// INSTANT DRAW PAINTER: Shows line immediately while drawing
+class InstantDrawPainter extends CustomPainter {
   final List<List<Offset>> strokes;
   final List<Offset> currentStroke;
   final Paint fastPaint;
 
-  FastPainter({
+  InstantDrawPainter({
     required this.strokes,
     required this.currentStroke,
     required this.fastPaint,
@@ -201,41 +198,33 @@ class FastPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // ULTRA FAST RENDERING: Minimal operations
-    
-    // Draw completed strokes
-    for (int i = 0; i < strokes.length; i++) {
-      final stroke = strokes[i];
+    // Draw completed strokes first
+    for (final stroke in strokes) {
       if (stroke.isNotEmpty) {
-        _drawStrokeFast(canvas, stroke);
+        _drawStrokeInstant(canvas, stroke);
       }
     }
 
-    // Draw current stroke with highest priority
+    // Draw current stroke IMMEDIATELY while drawing
     if (currentStroke.isNotEmpty) {
-      _drawStrokeFast(canvas, currentStroke);
+      _drawStrokeInstant(canvas, currentStroke);
     }
   }
   
-  void _drawStrokeFast(Canvas canvas, List<Offset> stroke) {
+  // INSTANT STROKE DRAWING: Visible immediately
+  void _drawStrokeInstant(Canvas canvas, List<Offset> stroke) {
     final length = stroke.length;
     if (length == 0) return;
     
     if (length == 1) {
-      // Single point - use same paint with fill style
-      final pointPaint = Paint()
-        ..color = fastPaint.color
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(stroke[0], fastPaint.strokeWidth * 0.5, pointPaint);
-    } else if (length == 2) {
-      // Two points - direct line
-      canvas.drawLine(stroke[0], stroke[1], fastPaint);
+      // Single point - show dot immediately
+      canvas.drawCircle(stroke[0], fastPaint.strokeWidth * 0.5, 
+        Paint()..color = fastPaint.color..style = PaintingStyle.fill);
     } else {
-      // Multiple points - optimized path
+      // Multiple points - show line immediately
       final path = Path();
       path.moveTo(stroke[0].dx, stroke[0].dy);
       
-      // Batch line operations for speed
       for (int i = 1; i < length; i++) {
         path.lineTo(stroke[i].dx, stroke[i].dy);
       }
@@ -245,8 +234,8 @@ class FastPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(FastPainter oldDelegate) {
-    // Always repaint for maximum responsiveness
+  bool shouldRepaint(InstantDrawPainter oldDelegate) {
+    // Always repaint for instant visibility
     return true;
   }
 }
