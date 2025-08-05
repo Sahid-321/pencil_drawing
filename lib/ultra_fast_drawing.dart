@@ -1,9 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter/scheduler.dart';
-import 'package:flutter/gestures.dart';
-import 'dart:ui' as ui;
 
 class UltraFastDrawing extends StatefulWidget {
   const UltraFastDrawing({super.key});
@@ -12,8 +8,7 @@ class UltraFastDrawing extends StatefulWidget {
   State<UltraFastDrawing> createState() => _UltraFastDrawingState();
 }
 
-class _UltraFastDrawingState extends State<UltraFastDrawing> 
-    with SingleTickerProviderStateMixin {
+class _UltraFastDrawingState extends State<UltraFastDrawing> {
   // Store points for each stroke
   List<List<Offset>> strokes = [];
   List<Offset> currentStroke = [];
@@ -21,159 +16,36 @@ class _UltraFastDrawingState extends State<UltraFastDrawing>
   Color strokeColor = Colors.white;
   double strokeWidth = 3.0;
   
-  // Direct render box reference for immediate painting
-  final GlobalKey _paintKey = GlobalKey();
-  late Ticker _frameTicker;
-  
   // Pre-allocated paint object for maximum speed
   late Paint _fastPaint;
   
-  // Performance tracking
+  // Simple drawing state
   bool _isDrawing = false;
-  
-  // Direct touch tracking - no prediction overhead
-  Offset? _lastPosition;
-  int _lastEventTime = 0;
-  
-  // Touch state management for HARDWARE-LEVEL precision
-  int _activeTouches = 0;
-  
-  // HARDWARE TOUCH SPEED: Direct access to native touch timing
-  late int _lastHardwareTimestamp;
-  late Offset _lastHardwarePosition;
-  List<Offset> _hardwarePositionBuffer = [];
-  
-  // HARDWARE SPEED CALCULATION: Match native touch velocity
-  double _currentVelocity = 0.0;
-  static const double _maxHardwareVelocity = 2000.0; // pixels per second
   
   @override
   void initState() {
     super.initState();
     
-    // ULTRA SPEED PAINT: Maximum performance paint object
+    // SIMPLE PAINT: Clean, fast drawing
     _fastPaint = Paint()
       ..color = strokeColor
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round
       ..style = PaintingStyle.stroke
-      ..isAntiAlias = false        // Critical: Disable anti-aliasing
-      ..filterQuality = FilterQuality.none // Critical: No filtering
-      ..blendMode = BlendMode.src  // Critical: Fastest blend mode
-      ..strokeMiterLimit = 0       // Critical: No miter calculations
-      ..maskFilter = null;         // Critical: No mask filtering
-    
-    // ROOT CAUSE FIX 2: Force immediate vsync bypassing Flutter's frame scheduling
-    SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-    ));
-    
-    // ROOT CAUSE FIX 3: Disable all Flutter animations and transitions
-    SystemChrome.setPreferredOrientations([
-      DeviceOrientation.portraitUp,
-      DeviceOrientation.landscapeLeft,
-      DeviceOrientation.landscapeRight,
-    ]);
-    
-    // ROOT CAUSE FIX 4: Create direct rendering ticker bypassing Flutter's scheduler
-    _frameTicker = createTicker(_onTick);
-    _frameTicker.start();
-    
-    // ROOT CAUSE FIX 5: Force native hardware touch sampling - match display exactly
-    ServicesBinding.instance.defaultBinaryMessenger.setMessageHandler(
-      'flutter/platform', _handlePlatformMessage);
-    
-    // CRITICAL: Force native touch precision to match hardware display
-    ServicesBinding.instance.defaultBinaryMessenger.setMessageHandler(
-      'flutter/touch', (data) async {
-        // Bypass Flutter's touch processing for native precision
-        return null;
-      });
-    
-    // HARDWARE TOUCH SPEED: Force maximum hardware sampling rate
-    SystemChannels.platform.setMethodCallHandler((call) async {
-      if (call.method == 'SystemChrome.setPreferredOrientations') {
-        // Intercept and optimize touch handling
-        return null;
-      }
-      if (call.method == 'HapticFeedback.vibrate') {
-        // Disable haptic for maximum speed
-        return null;
-      }
-      return null;
-    });
-    
-    // Initialize hardware touch tracking
-    _lastHardwareTimestamp = DateTime.now().millisecondsSinceEpoch;
-    _lastHardwarePosition = Offset.zero;
-    
-    // ROOT CAUSE FIX 6: Bypass widget tree rebuilds
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final renderObject = _paintKey.currentContext?.findRenderObject();
-      if (renderObject != null) {
-        // Direct GPU acceleration activation
-        renderObject.markNeedsPaint();
-      }
-    });
+      ..isAntiAlias = false
+      ..filterQuality = FilterQuality.none;
   }
   
   @override
   void dispose() {
-    _frameTicker.dispose();
-    ServicesBinding.instance.defaultBinaryMessenger.setMessageHandler(
-      'flutter/platform', null);
-    ServicesBinding.instance.defaultBinaryMessenger.setMessageHandler(
-      'flutter/touch', null);
-    SystemChannels.platform.setMethodCallHandler(null);
     super.dispose();
   }
   
-  Future<ByteData?> _handlePlatformMessage(ByteData? data) async {
-    // ROOT CAUSE FIX 7: Intercept and bypass Flutter's platform overhead
-    return null;
-  }
-  
   void _addDirectPoint(Offset newPoint) {
-    // HARDWARE SPEED MATCHING: Add every point immediately
+    // SIMPLE: Add point immediately
     currentStroke.add(newPoint);
-    
-    // ULTRA SPEED: Force immediate repaint for real-time visibility
-    _directRepaint();
-  }
-  
-  void _onTick(Duration elapsed) {
-    // HARDWARE SPEED MATCHING: Force maximum frame rate for drawing responsiveness
-    if (_isDrawing && _activeTouches > 0) {
-      // Force maximum frame rate - bypass ALL Flutter scheduling
-      SchedulerBinding.instance.ensureVisualUpdate();
-      SchedulerBinding.instance.scheduleFrame();
-      
-      // HARDWARE SPEED: Force GPU pipeline at maximum speed
-      try {
-        final pipelineOwner = RendererBinding.instance.pipelineOwner;
-        pipelineOwner.flushLayout();
-        pipelineOwner.flushPaint();
-        
-        // Force GPU submission at hardware speed
-        RendererBinding.instance.drawFrame();
-      } catch (e) {
-        // Ignore for speed
-      }
-    }
-    
-    // Safety check: Stop drawing if no active touches
-    if (_activeTouches <= 0 && _isDrawing) {
-      _isDrawing = false;
-      if (currentStroke.isNotEmpty) {
-        strokes.add(List.from(currentStroke));
-        setState(() {});
-      }
-      currentStroke.clear();
-      _lastPosition = null;
-      _currentVelocity = 0.0;
-      return;
-    }
+    setState(() {});
   }
 
   void changeColor(Color color) {
@@ -199,39 +71,7 @@ class _UltraFastDrawingState extends State<UltraFastDrawing>
       strokes.clear();
       currentStroke.clear();
       _isDrawing = false;
-      _lastPosition = null;
-      _activeTouches = 0; // Reset touch counter
-      _currentVelocity = 0.0; // Reset hardware velocity
-      _hardwarePositionBuffer.clear(); // Clear hardware buffer
     });
-    _directRepaint();
-  }
-  
-  void _directRepaint() {
-    // ULTRA SPEED: Maximum performance rendering pipeline
-    final renderObject = _paintKey.currentContext?.findRenderObject();
-    if (renderObject is RenderRepaintBoundary) {
-      // INSTANT GPU flush without any Flutter overhead
-      renderObject.markNeedsPaint();
-      
-      // ULTRA SPEED: Multiple immediate rendering pipeline flushes
-      SchedulerBinding.instance.ensureVisualUpdate();
-      
-      // Force immediate pipeline owner flush - bypasses ALL Flutter queues
-      try {
-        final pipelineOwner = RendererBinding.instance.pipelineOwner;
-        pipelineOwner.flushLayout();
-        pipelineOwner.flushCompositingBits();
-        pipelineOwner.flushPaint();
-        pipelineOwner.flushSemantics();
-        
-        // ULTRA SPEED: Force immediate frame submission to GPU
-        SchedulerBinding.instance.scheduleFrame();
-        RendererBinding.instance.drawFrame();
-      } catch (e) {
-        // Ignore errors for maximum speed
-      }
-    }
   }
 
   @override
@@ -239,61 +79,33 @@ class _UltraFastDrawingState extends State<UltraFastDrawing>
     return Scaffold(
       backgroundColor: Colors.black,
       body: Listener(
-        // NATIVE HARDWARE PRECISION: Direct pointer events with hardware-level accuracy
-        behavior: HitTestBehavior.opaque, // Capture all touch events
+        behavior: HitTestBehavior.opaque,
         onPointerDown: (PointerDownEvent event) {
-          // HARDWARE SPEED: Initialize hardware tracking
-          _lastHardwareTimestamp = event.timeStamp.inMilliseconds;
-          _lastHardwarePosition = event.localPosition;
-          _currentVelocity = 0.0;
-          _hardwarePositionBuffer.clear();
-          
           final position = event.localPosition;
           _startDrawing(position);
         },
         onPointerMove: (PointerMoveEvent event) {
           if (_isDrawing) {
-            // HARDWARE SPEED: Calculate real-time velocity matching
-            final currentTime = event.timeStamp.inMilliseconds;
-            final timeDelta = (currentTime - _lastHardwareTimestamp).toDouble();
-            
-            if (timeDelta > 0) {
-              final distance = (event.localPosition - _lastHardwarePosition).distance;
-              _currentVelocity = (distance / timeDelta) * 1000; // pixels per second
-              
-              _lastHardwareTimestamp = currentTime;
-              _lastHardwarePosition = event.localPosition;
-            }
-            
             final position = event.localPosition;
             _updateDrawing(position);
           }
         },
         onPointerUp: (PointerUpEvent event) {
-          // GUARANTEED finger lift detection
           _endDrawing();
         },
         onPointerCancel: (PointerCancelEvent event) {
-          // Handle touch cancellation (like phone calls, notifications)
           _endDrawing();
         },
         child: Container(
           width: double.infinity,
           height: double.infinity,
-          child: RepaintBoundary(
-            key: _paintKey,
-            child: CustomPaint(
-              painter: ZeroLatencyPainter(
-                strokes: strokes,
-                currentStroke: currentStroke,
-                fastPaint: _fastPaint,
-              ),
-              size: Size.infinite,
-              willChange: true,
-              isComplex: false,
-              // CRITICAL: Force hardware-level rendering
-              foregroundPainter: null, // Disable foreground for max speed
+          child: CustomPaint(
+            painter: FastPainter(
+              strokes: strokes,
+              currentStroke: currentStroke,
+              fastPaint: _fastPaint,
             ),
+            size: Size.infinite,
           ),
         ),
       ),
@@ -304,9 +116,10 @@ class _UltraFastDrawingState extends State<UltraFastDrawing>
             heroTag: "debug",
             mini: true,
             onPressed: () {
-              print('=== ZERO-LATENCY DRAWING DEBUG ===');
+              print('=== SIMPLE DRAWING DEBUG ===');
               print('Completed strokes: ${strokes.length}');
               print('Current stroke points: ${currentStroke.length}');
+              print('Is drawing: $_isDrawing');
               for (int i = 0; i < strokes.length; i++) {
                 print('Stroke $i has ${strokes[i].length} points');
               }
@@ -324,51 +137,37 @@ class _UltraFastDrawingState extends State<UltraFastDrawing>
     );
   }
   
-  // SIMPLIFIED TOUCH HANDLING: Direct pointer events for guaranteed finger lift detection
+  // Simple touch handling
   void _startDrawing(Offset position) {
-    _activeTouches = 1; // Simple binary state
     _isDrawing = true;
     currentStroke = [position];
-    _lastPosition = position;
-    _lastEventTime = DateTime.now().millisecondsSinceEpoch;
-    // CRITICAL: Show drawing start immediately
-    setState(() {}); // Make initial point visible
-    _directRepaint(); // Hardware-level rendering
+    setState(() {});
   }
   
   void _updateDrawing(Offset position) {
-    if (_isDrawing && _activeTouches > 0) {
+    if (_isDrawing) {
       _addDirectPoint(position);
-      _lastPosition = position;
-      // CRITICAL: Force immediate UI update for real-time visibility
-      setState(() {}); // Make drawing visible immediately
-      _directRepaint(); // Hardware-level rendering
     }
   }
   
   void _endDrawing() {
-    // CRITICAL: Immediate and complete stop
-    _activeTouches = 0;
     _isDrawing = false;
     
     if (currentStroke.isNotEmpty) {
       strokes.add(List.from(currentStroke));
-      setState(() {}); // Update UI with completed stroke
+      setState(() {});
     }
     
-    // Always clear current stroke and reset state
     currentStroke.clear();
-    _lastPosition = null;
-    _directRepaint();
   }
 }
 
-class ZeroLatencyPainter extends CustomPainter {
+class FastPainter extends CustomPainter {
   final List<List<Offset>> strokes;
   final List<Offset> currentStroke;
   final Paint fastPaint;
 
-  ZeroLatencyPainter({
+  FastPainter({
     required this.strokes,
     required this.currentStroke,
     required this.fastPaint,
@@ -376,32 +175,29 @@ class ZeroLatencyPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // ROOT CAUSE FIX 14: Direct GPU rendering without Flutter overhead
-    
     // Draw completed strokes
     for (final stroke in strokes) {
       if (stroke.isNotEmpty) {
-        _drawZeroLatency(canvas, stroke);
+        _drawStroke(canvas, stroke);
       }
     }
 
-    // Draw current stroke with zero delay
+    // Draw current stroke
     if (currentStroke.isNotEmpty) {
-      _drawZeroLatency(canvas, currentStroke);
+      _drawStroke(canvas, currentStroke);
     }
   }
   
-  void _drawZeroLatency(Canvas canvas, List<Offset> stroke) {
+  void _drawStroke(Canvas canvas, List<Offset> stroke) {
     final length = stroke.length;
     if (length == 0) return;
     
     if (length == 1) {
-      // Single point - immediate circle
+      // Single point
       canvas.drawCircle(stroke[0], fastPaint.strokeWidth * 0.5, 
-        fastPaint..style = PaintingStyle.fill);
-      fastPaint.style = PaintingStyle.stroke;
+        Paint()..color = fastPaint.color..style = PaintingStyle.fill);
     } else {
-      // ROOT CAUSE FIX 15: Single path for all points - eliminates multiple draw calls
+      // Multiple points
       final path = Path();
       path.moveTo(stroke[0].dx, stroke[0].dy);
       
@@ -409,13 +205,12 @@ class ZeroLatencyPainter extends CustomPainter {
         path.lineTo(stroke[i].dx, stroke[i].dy);
       }
       
-      // Single draw call for entire stroke
       canvas.drawPath(path, fastPaint);
     }
   }
 
   @override
-  bool shouldRepaint(ZeroLatencyPainter oldDelegate) {
-    return true; // Always repaint for zero latency
+  bool shouldRepaint(FastPainter oldDelegate) {
+    return true;
   }
 }
