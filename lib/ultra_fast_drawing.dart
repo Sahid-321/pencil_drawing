@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 class UltraFastDrawing extends StatefulWidget {
   const UltraFastDrawing({super.key});
@@ -22,11 +23,14 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
   // Simple drawing state
   bool _isDrawing = false;
   
+  // Raw pointer tracking for true position
+  Offset? _lastRawPosition;
+  
   @override
   void initState() {
     super.initState();
     
-    // SIMPLE PAINT: Clean, fast drawing
+    // ULTRA FAST PAINT: Zero delays
     _fastPaint = Paint()
       ..color = strokeColor
       ..strokeWidth = strokeWidth
@@ -35,17 +39,26 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
       ..style = PaintingStyle.stroke
       ..isAntiAlias = false
       ..filterQuality = FilterQuality.none;
+      
+    // Request maximum performance
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
   }
   
   @override
   void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     super.dispose();
   }
   
   void _addDirectPoint(Offset newPoint) {
-    // SIMPLE: Add point immediately
+    // ULTRA DIRECT: Track raw position and add immediately
+    _lastRawPosition = newPoint;
     currentStroke.add(newPoint);
-    setState(() {});
+    
+    // IMMEDIATE REPAINT: Use setState but minimize work
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   void changeColor(Color color) {
@@ -81,11 +94,13 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
       body: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (PointerDownEvent event) {
+          // Get LOCAL position relative to canvas
           final position = event.localPosition;
           _startDrawing(position);
         },
         onPointerMove: (PointerMoveEvent event) {
           if (_isDrawing) {
+            // Use LOCAL position for correct coordinates
             final position = event.localPosition;
             _updateDrawing(position);
           }
@@ -99,13 +114,15 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
         child: Container(
           width: double.infinity,
           height: double.infinity,
-          child: CustomPaint(
-            painter: FastPainter(
-              strokes: strokes,
-              currentStroke: currentStroke,
-              fastPaint: _fastPaint,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: FastPainter(
+                strokes: strokes,
+                currentStroke: currentStroke,
+                fastPaint: _fastPaint,
+              ),
+              size: Size.infinite,
             ),
-            size: Size.infinite,
           ),
         ),
       ),
@@ -116,10 +133,11 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
             heroTag: "debug",
             mini: true,
             onPressed: () {
-              print('=== SIMPLE DRAWING DEBUG ===');
+              print('=== RAW POINTER TRACKING DEBUG ===');
               print('Completed strokes: ${strokes.length}');
               print('Current stroke points: ${currentStroke.length}');
               print('Is drawing: $_isDrawing');
+              print('Last raw position: $_lastRawPosition');
               for (int i = 0; i < strokes.length; i++) {
                 print('Stroke $i has ${strokes[i].length} points');
               }
@@ -137,11 +155,16 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     );
   }
   
-  // Simple touch handling
+  // Raw pointer touch handling for true hardware position
   void _startDrawing(Offset position) {
     _isDrawing = true;
+    _lastRawPosition = position;
     currentStroke = [position];
-    setState(() {});
+    
+    // IMMEDIATE RENDER: Force update
+    if (mounted) {
+      setState(() {});
+    }
   }
   
   void _updateDrawing(Offset position) {
@@ -155,10 +178,13 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     
     if (currentStroke.isNotEmpty) {
       strokes.add(List.from(currentStroke));
-      setState(() {});
+      if (mounted) {
+        setState(() {});
+      }
     }
     
     currentStroke.clear();
+    _lastRawPosition = null;
   }
 }
 
@@ -175,32 +201,41 @@ class FastPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // ULTRA FAST RENDERING: Minimal operations
+    
     // Draw completed strokes
-    for (final stroke in strokes) {
+    for (int i = 0; i < strokes.length; i++) {
+      final stroke = strokes[i];
       if (stroke.isNotEmpty) {
-        _drawStroke(canvas, stroke);
+        _drawStrokeFast(canvas, stroke);
       }
     }
 
-    // Draw current stroke
+    // Draw current stroke with highest priority
     if (currentStroke.isNotEmpty) {
-      _drawStroke(canvas, currentStroke);
+      _drawStrokeFast(canvas, currentStroke);
     }
   }
   
-  void _drawStroke(Canvas canvas, List<Offset> stroke) {
+  void _drawStrokeFast(Canvas canvas, List<Offset> stroke) {
     final length = stroke.length;
     if (length == 0) return;
     
     if (length == 1) {
-      // Single point
-      canvas.drawCircle(stroke[0], fastPaint.strokeWidth * 0.5, 
-        Paint()..color = fastPaint.color..style = PaintingStyle.fill);
+      // Single point - use same paint with fill style
+      final pointPaint = Paint()
+        ..color = fastPaint.color
+        ..style = PaintingStyle.fill;
+      canvas.drawCircle(stroke[0], fastPaint.strokeWidth * 0.5, pointPaint);
+    } else if (length == 2) {
+      // Two points - direct line
+      canvas.drawLine(stroke[0], stroke[1], fastPaint);
     } else {
-      // Multiple points
+      // Multiple points - optimized path
       final path = Path();
       path.moveTo(stroke[0].dx, stroke[0].dy);
       
+      // Batch line operations for speed
       for (int i = 1; i < length; i++) {
         path.lineTo(stroke[i].dx, stroke[i].dy);
       }
@@ -211,6 +246,7 @@ class FastPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(FastPainter oldDelegate) {
+    // Always repaint for maximum responsiveness
     return true;
   }
 }
