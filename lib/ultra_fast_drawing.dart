@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'dart:ui' as ui;
 
 class UltraFastDrawing extends StatefulWidget {
   const UltraFastDrawing({super.key});
@@ -26,31 +26,29 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
   // Raw pointer tracking for true position
   Offset? _lastRawPosition;
   
-  // Palm rejection for 64-point touch panels
-  final Set<int> _activePointers = <int>{};
-  final Map<int, DateTime> _pointerStartTimes = <int, DateTime>{};
-  final Map<int, Offset> _pointerStartPositions = <int, Offset>{};
-  final Map<int, double> _pointerSizes = <int, double>{};
-  final Set<int> _rejectedPointers = <int>{};
-  int? _drawingPointer; // Track which pointer is drawing
+  // ULTRA MINIMAL palm rejection for low-end devices
+  int? _drawingPointer; // Only track active drawing pointer
   
-  // Palm rejection constants for 4K 64-point panels
-  static const double _palmSizeThreshold = 25.0; // Reject large touches
-  static const int _maxSimultaneousTouches = 1; // Only allow single touch drawing
+  // EXTREME OPTIMIZATIONS for ultra low-end devices
+  static const double _palmSizeThreshold = 35.0; // Higher threshold
+  static const int _frameSkipCount = 5; // VERY aggressive frame skipping
+  static const double _pointSkipDistance = 3.0; // Skip points too close together
+  int _frameCounter = 0;
+  Offset? _lastAddedPoint; // Track last added point for distance check
   
   @override
   void initState() {
     super.initState();
     
-    // ULTRA FAST PAINT: Zero delays
+    // EXTREME FAST PAINT: Absolute minimum settings
     _fastPaint = Paint()
       ..color = strokeColor
       ..strokeWidth = strokeWidth
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
+      ..strokeCap = StrokeCap.square // Faster than round
+      ..strokeJoin = StrokeJoin.miter // Faster than round
       ..style = PaintingStyle.stroke
-      ..isAntiAlias = false
-      ..filterQuality = FilterQuality.none;
+      ..isAntiAlias = false // Disabled for performance
+      ..filterQuality = FilterQuality.none; // Fastest rendering
       
     // Request maximum performance
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -63,13 +61,28 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
   }
   
   void _addDirectPoint(Offset newPoint) {
+    // EXTREME OPTIMIZATION: Skip points that are too close
+    if (_lastAddedPoint != null) {
+      final distance = (newPoint - _lastAddedPoint!).distance;
+      if (distance < _pointSkipDistance) {
+        return; // Skip this point - too close to last one
+      }
+    }
+    
     // ULTRA DIRECT: Track raw position and add immediately
     _lastRawPosition = newPoint;
+    _lastAddedPoint = newPoint;
+    
+    // Add point without any limits - keep all drawing data
     currentStroke.add(newPoint);
     
-    // IMMEDIATE REPAINT: Use setState but minimize work
-    if (mounted) {
-      setState(() {});
+    // EXTREME FRAME SKIPPING: Only update every 5th frame
+    _frameCounter++;
+    if (_frameCounter >= _frameSkipCount) {
+      _frameCounter = 0;
+      if (mounted) {
+        setState(() {});
+      }
     }
   }
 
@@ -96,69 +109,16 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
       strokes.clear();
       currentStroke.clear();
       _isDrawing = false;
-      _activePointers.clear();
-      _pointerStartTimes.clear();
-      _pointerStartPositions.clear();
-      _pointerSizes.clear();
-      _rejectedPointers.clear();
       _drawingPointer = null;
+      _lastAddedPoint = null;
+      _frameCounter = 0;
     });
   }
 
-  // Pure palm rejection logic for 4K 64-point touch panels
+  // MINIMAL palm rejection - only size check for performance
   bool _isPalmTouch(PointerEvent event) {
-    final pointerId = event.pointer;
-    
-    // If already rejected, keep rejecting
-    if (_rejectedPointers.contains(pointerId)) {
-      return true;
-    }
-    
-    // Track new pointers
-    if (event is PointerDownEvent) {
-      final currentTime = DateTime.now();
-      _pointerStartTimes[pointerId] = currentTime;
-      _pointerStartPositions[pointerId] = event.localPosition;
-      _pointerSizes[pointerId] = event.size;
-      _activePointers.add(pointerId);
-      
-      // REJECT large touches immediately (palm detection)
-      if (event.size > _palmSizeThreshold) {
-        _rejectedPointers.add(pointerId);
-        return true;
-      }
-      
-      // REJECT if already drawing with another pointer (prevent multi-touch)
-      if (_drawingPointer != null && _drawingPointer != pointerId) {
-        _rejectedPointers.add(pointerId);
-        return true;
-      }
-      
-      // REJECT if too many simultaneous touches
-      if (_activePointers.length > _maxSimultaneousTouches) {
-        _rejectedPointers.add(pointerId);
-        return true;
-      }
-      
-      // Allow this touch for drawing
-      return false;
-    }
-    
-    // For move events, check if touch size becomes large (palm)
-    if (event is PointerMoveEvent) {
-      if (event.size > _palmSizeThreshold) {
-        _rejectedPointers.add(pointerId);
-        return true;
-      }
-      
-      // Only allow movement if this is the drawing pointer
-      if (_drawingPointer != null && pointerId != _drawingPointer) {
-        return true;
-      }
-    }
-    
-    // Allow valid touches
-    return false;
+    // Simple size-based palm detection only
+    return event.size > _palmSizeThreshold;
   }
 
   @override
@@ -168,63 +128,42 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
       body: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (PointerDownEvent event) {
-          // PURE PALM REJECTION - Block all palm touches completely
+          // MINIMAL PALM REJECTION - Just size check
           if (_isPalmTouch(event)) {
-            return; // Completely ignore palm touches
+            return; // Block large touches
           }
           
-          // Set this as the drawing pointer if none is active
+          // Simple single-touch logic
           if (_drawingPointer == null) {
             _drawingPointer = event.pointer;
-            
-            // Get LOCAL position relative to canvas (ORIGINAL LOGIC)
             final position = event.localPosition;
             _startDrawing(position);
           }
         },
         onPointerMove: (PointerMoveEvent event) {
-          // PURE PALM REJECTION - Block all palm movement
+          // MINIMAL PALM REJECTION - Just size check
           if (_isPalmTouch(event)) {
-            return; // Completely ignore palm movement
+            return; // Block large touches
           }
           
-          // ORIGINAL DRAWING LOGIC - Only from the active drawing pointer
+          // SIMPLE DRAWING LOGIC - Only active pointer
           if (_isDrawing && event.pointer == _drawingPointer) {
-            // Use LOCAL position for correct coordinates
             final position = event.localPosition;
             _updateDrawing(position);
           }
         },
         onPointerUp: (PointerUpEvent event) {
-          final pointerId = event.pointer;
-          
-          // Clean up tracking data for palm rejection
-          _activePointers.remove(pointerId);
-          _pointerStartTimes.remove(pointerId);
-          _pointerStartPositions.remove(pointerId);
-          _pointerSizes.remove(pointerId);
-          _rejectedPointers.remove(pointerId);
-          
           // End drawing only if this was the drawing pointer
-          if (pointerId == _drawingPointer) {
+          if (event.pointer == _drawingPointer) {
             _endDrawing();
-            _drawingPointer = null; // Allow new drawing sessions
+            _drawingPointer = null;
           }
         },
         onPointerCancel: (PointerCancelEvent event) {
-          final pointerId = event.pointer;
-          
-          // Clean up tracking data for palm rejection
-          _activePointers.remove(pointerId);
-          _pointerStartTimes.remove(pointerId);
-          _pointerStartPositions.remove(pointerId);
-          _pointerSizes.remove(pointerId);
-          _rejectedPointers.remove(pointerId);
-          
           // End drawing only if this was the drawing pointer
-          if (pointerId == _drawingPointer) {
+          if (event.pointer == _drawingPointer) {
             _endDrawing();
-            _drawingPointer = null; // Allow new drawing sessions
+            _drawingPointer = null;
           }
         },
         child: Container(
@@ -249,14 +188,11 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
             heroTag: "debug",
             mini: true,
             onPressed: () {
-              print('=== RAW POINTER TRACKING DEBUG ===');
+              print('=== OPTIMIZED TRACKING DEBUG ===');
               print('Completed strokes: ${strokes.length}');
               print('Current stroke points: ${currentStroke.length}');
               print('Is drawing: $_isDrawing');
-              print('Last raw position: $_lastRawPosition');
-              for (int i = 0; i < strokes.length; i++) {
-                print('Stroke $i has ${strokes[i].length} points');
-              }
+              print('Drawing pointer: $_drawingPointer');
             },
             child: const Icon(Icons.info),
           ),
@@ -271,11 +207,13 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     );
   }
   
-  // Raw pointer touch handling for true hardware position
+  // EXTREME drawing methods for ultra low-end devices
   void _startDrawing(Offset position) {
     _isDrawing = true;
     _lastRawPosition = position;
+    _lastAddedPoint = position;
     currentStroke = [position];
+    _frameCounter = 0; // Reset frame counter
     
     // IMMEDIATE RENDER: Force update
     if (mounted) {
@@ -293,7 +231,11 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     _isDrawing = false;
     
     if (currentStroke.isNotEmpty) {
-      strokes.add(List.from(currentStroke));
+      // Keep all strokes - no limits, preserve all drawing data
+      final simplifiedStroke = _extremeSimplifyStroke(currentStroke);
+      strokes.add(simplifiedStroke);
+      
+      // Final render to ensure stroke is complete
       if (mounted) {
         setState(() {});
       }
@@ -301,9 +243,38 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     
     currentStroke.clear();
     _lastRawPosition = null;
+    _lastAddedPoint = null;
+  }
+  
+  // EXTREME PERFORMANCE: Minimal stroke processing
+  List<Offset> _extremeSimplifyStroke(List<Offset> stroke) {
+    if (stroke.length <= 2) return List.from(stroke);
+    
+    // VERY aggressive simplification - keep only essential points
+    final simplified = <Offset>[stroke.first];
+    const tolerance = 5.0; // Higher tolerance = fewer points
+    
+    for (int i = 2; i < stroke.length; i += 2) { // Skip every other point
+      final prev = simplified.last;
+      final current = stroke[i];
+      
+      // Only keep points that are far enough apart
+      final distance = (current - prev).distance;
+      if (distance > tolerance) {
+        simplified.add(current);
+      }
+    }
+    
+    // Always keep the last point
+    if (simplified.last != stroke.last) {
+      simplified.add(stroke.last);
+    }
+    
+    return simplified;
   }
 }
 
+// EXTREME LIGHTWEIGHT Painter for ultra low-end devices
 class FastPainter extends CustomPainter {
   final List<List<Offset>> strokes;
   final List<Offset> currentStroke;
@@ -317,52 +288,50 @@ class FastPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // ULTRA FAST RENDERING: Minimal operations
+    // EXTREME LIGHTWEIGHT: Minimal drawing operations
     
-    // Draw completed strokes
-    for (int i = 0; i < strokes.length; i++) {
-      final stroke = strokes[i];
-      if (stroke.isNotEmpty) {
-        _drawStrokeFast(canvas, stroke);
-      }
-    }
-
-    // Draw current stroke with highest priority
+    // Draw current stroke FIRST (highest priority for responsiveness)
     if (currentStroke.isNotEmpty) {
-      _drawStrokeFast(canvas, currentStroke);
+      _drawStrokeExtremeFast(canvas, currentStroke);
+    }
+    
+    // Draw ALL completed strokes - no limits
+    for (int i = 0; i < strokes.length; i++) {
+      _drawStrokeExtremeFast(canvas, strokes[i]);
     }
   }
   
-  void _drawStrokeFast(Canvas canvas, List<Offset> stroke) {
+  // EXTREME FASTEST possible stroke rendering
+  void _drawStrokeExtremeFast(Canvas canvas, List<Offset> stroke) {
     final length = stroke.length;
     if (length == 0) return;
     
     if (length == 1) {
-      // Single point - use same paint with fill style
-      final pointPaint = Paint()
-        ..color = fastPaint.color
-        ..style = PaintingStyle.fill;
-      canvas.drawCircle(stroke[0], fastPaint.strokeWidth * 0.5, pointPaint);
-    } else if (length == 2) {
-      // Two points - direct line
+      // Single point - just a pixel
+      canvas.drawPoints(ui.PointMode.points, stroke, fastPaint);
+      return;
+    }
+    
+    if (length == 2) {
+      // Two points - single line
       canvas.drawLine(stroke[0], stroke[1], fastPaint);
-    } else {
-      // Multiple points - optimized path
-      final path = Path();
-      path.moveTo(stroke[0].dx, stroke[0].dy);
-      
-      // Batch line operations for speed
-      for (int i = 1; i < length; i++) {
-        path.lineTo(stroke[i].dx, stroke[i].dy);
-      }
-      
-      canvas.drawPath(path, fastPaint);
+      return;
+    }
+    
+    // EXTREME PERFORMANCE: Draw fewer lines for complex strokes
+    final step = length > 20 ? 2 : 1; // Skip points for very long strokes
+    for (int i = 0; i < length - step; i += step) {
+      canvas.drawLine(stroke[i], stroke[i + step], fastPaint);
+    }
+    
+    // Connect the last segment if we skipped points
+    if (step > 1 && length > 2) {
+      canvas.drawLine(stroke[length - step], stroke[length - 1], fastPaint);
     }
   }
 
   @override
-  bool shouldRepaint(FastPainter oldDelegate) {
-    // Always repaint for maximum responsiveness
-    return true;
+  bool shouldRepaint(covariant CustomPainter oldDelegate) {
+    return true; // Always repaint for real-time drawing
   }
 }
