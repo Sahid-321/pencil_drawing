@@ -33,6 +33,7 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
   static const double _palmSizeThreshold = 35.0; // Higher threshold
   static const int _frameSkipCount = 5; // VERY aggressive frame skipping
   static const double _pointSkipDistance = 3.0; // Skip points too close together
+  static const bool _enableCurveSmoothing = true; // Enable Bézier smoothing
   int _frameCounter = 0;
   Offset? _lastAddedPoint; // Track last added point for distance check
   
@@ -246,31 +247,86 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     _lastAddedPoint = null;
   }
   
-  // EXTREME PERFORMANCE: Minimal stroke processing
+  // EXTREME PERFORMANCE: Minimal stroke processing with curve smoothing
   List<Offset> _extremeSimplifyStroke(List<Offset> stroke) {
     if (stroke.length <= 2) return List.from(stroke);
     
-    // VERY aggressive simplification - keep only essential points
-    final simplified = <Offset>[stroke.first];
-    const tolerance = 5.0; // Higher tolerance = fewer points
-    
-    for (int i = 2; i < stroke.length; i += 2) { // Skip every other point
-      final prev = simplified.last;
-      final current = stroke[i];
+    if (!_enableCurveSmoothing) {
+      // Original simplification without curves
+      final simplified = <Offset>[stroke.first];
+      const tolerance = 5.0;
       
-      // Only keep points that are far enough apart
-      final distance = (current - prev).distance;
-      if (distance > tolerance) {
-        simplified.add(current);
+      for (int i = 2; i < stroke.length; i += 2) {
+        final prev = simplified.last;
+        final current = stroke[i];
+        
+        final distance = (current - prev).distance;
+        if (distance > tolerance) {
+          simplified.add(current);
+        }
       }
+      
+      if (simplified.last != stroke.last) {
+        simplified.add(stroke.last);
+      }
+      
+      return simplified;
     }
     
-    // Always keep the last point
-    if (simplified.last != stroke.last) {
-      simplified.add(stroke.last);
+    // LIGHTWEIGHT Bézier curve smoothing
+    return _createSmoothCurve(stroke);
+  }
+  
+  // FAST Bézier curve generation
+  List<Offset> _createSmoothCurve(List<Offset> points) {
+    if (points.length < 3) return List.from(points);
+    
+    final smoothed = <Offset>[points.first];
+    
+    // Generate control points and create smooth curves
+    for (int i = 1; i < points.length - 1; i++) {
+      final p0 = points[i - 1];
+      final p1 = points[i];
+      final p2 = i + 1 < points.length ? points[i + 1] : points[i];
+      
+      // Calculate control points for smooth curve
+      final cp1 = Offset(
+        p0.dx + (p1.dx - p0.dx) * 0.5,
+        p0.dy + (p1.dy - p0.dy) * 0.5,
+      );
+      final cp2 = Offset(
+        p1.dx + (p2.dx - p1.dx) * 0.5,
+        p1.dy + (p2.dy - p1.dy) * 0.5,
+      );
+      
+      // Generate curve points (lightweight - only 3 points per segment)
+      smoothed.addAll(_generateQuadraticBezier(p0, cp1, p1, 3));
     }
     
-    return simplified;
+    smoothed.add(points.last);
+    return smoothed;
+  }
+  
+  // ULTRA FAST quadratic Bézier curve generation
+  List<Offset> _generateQuadraticBezier(Offset p0, Offset p1, Offset p2, int segments) {
+    final curve = <Offset>[];
+    
+    for (int i = 1; i <= segments; i++) {
+      final t = i / segments;
+      final oneMinusT = 1.0 - t;
+      
+      // Quadratic Bézier formula: (1-t)²P₀ + 2(1-t)tP₁ + t²P₂
+      final x = oneMinusT * oneMinusT * p0.dx + 
+                2 * oneMinusT * t * p1.dx + 
+                t * t * p2.dx;
+      final y = oneMinusT * oneMinusT * p0.dy + 
+                2 * oneMinusT * t * p1.dy + 
+                t * t * p2.dy;
+      
+      curve.add(Offset(x, y));
+    }
+    
+    return curve;
   }
 }
 
@@ -301,7 +357,7 @@ class FastPainter extends CustomPainter {
     }
   }
   
-  // EXTREME FASTEST possible stroke rendering
+  // EXTREME FASTEST possible stroke rendering with smooth curves
   void _drawStrokeExtremeFast(Canvas canvas, List<Offset> stroke) {
     final length = stroke.length;
     if (length == 0) return;
@@ -318,15 +374,21 @@ class FastPainter extends CustomPainter {
       return;
     }
     
-    // EXTREME PERFORMANCE: Draw fewer lines for complex strokes
-    final step = length > 20 ? 2 : 1; // Skip points for very long strokes
-    for (int i = 0; i < length - step; i += step) {
-      canvas.drawLine(stroke[i], stroke[i + step], fastPaint);
-    }
-    
-    // Connect the last segment if we skipped points
-    if (step > 1 && length > 2) {
-      canvas.drawLine(stroke[length - step], stroke[length - 1], fastPaint);
+    // PERFORMANCE: For current stroke, draw direct lines for real-time feedback
+    if (stroke == currentStroke) {
+      // Real-time drawing - use direct lines for speed
+      final step = length > 20 ? 2 : 1;
+      for (int i = 0; i < length - step; i += step) {
+        canvas.drawLine(stroke[i], stroke[i + step], fastPaint);
+      }
+      if (step > 1 && length > 2) {
+        canvas.drawLine(stroke[length - step], stroke[length - 1], fastPaint);
+      }
+    } else {
+      // Completed strokes - already smoothed, draw all segments
+      for (int i = 0; i < length - 1; i++) {
+        canvas.drawLine(stroke[i], stroke[i + 1], fastPaint);
+      }
     }
   }
 
