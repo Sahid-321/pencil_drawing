@@ -15,7 +15,7 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
   List<Offset> currentStroke = [];
   
   Color strokeColor = Colors.white;
-  double strokeWidth = 3.0;
+  double strokeWidth = 7.0;
   
   // Pre-allocated paint object for maximum speed
   late Paint _fastPaint;
@@ -32,10 +32,14 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
   // EXTREME OPTIMIZATIONS for ultra low-end devices
   static const double _palmSizeThreshold = 35.0; // Higher threshold
   static const int _frameSkipCount = 5; // VERY aggressive frame skipping
-  static const double _pointSkipDistance = 3.0; // Skip points too close together
-  static const bool _enableCurveSmoothing = true; // Enable Bézier smoothing
+  static const double _pointSkipDistance = 0.0; // Skip points too close together
+  static const bool _enableCurveSmoothing = false; // Enable Bézier smoothing
   int _frameCounter = 0;
   Offset? _lastAddedPoint; // Track last added point for distance check
+  
+  // REAL-TIME SMOOTHING for bump reduction
+  List<Offset> _smoothingBuffer = []; // Buffer for real-time smoothing
+  static const int _smoothingBufferSize = 3; // Small buffer for immediate smoothing
   
   @override
   void initState() {
@@ -70,12 +74,21 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
       }
     }
     
-    // ULTRA DIRECT: Track raw position and add immediately
-    _lastRawPosition = newPoint;
-    _lastAddedPoint = newPoint;
+    // REAL-TIME SMOOTHING: Add to buffer and smooth immediately
+    _smoothingBuffer.add(newPoint);
+    if (_smoothingBuffer.length > _smoothingBufferSize) {
+      _smoothingBuffer.removeAt(0);
+    }
     
-    // Add point without any limits - keep all drawing data
-    currentStroke.add(newPoint);
+    // Apply real-time smoothing to reduce bumps
+    final smoothedPoint = _applyRealTimeSmoothing();
+    
+    // ULTRA DIRECT: Track raw position and add smoothed point
+    _lastRawPosition = smoothedPoint;
+    _lastAddedPoint = smoothedPoint;
+    
+    // Add smoothed point without any limits - keep all drawing data
+    currentStroke.add(smoothedPoint);
     
     // EXTREME FRAME SKIPPING: Only update every 5th frame
     _frameCounter++;
@@ -113,6 +126,7 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
       _drawingPointer = null;
       _lastAddedPoint = null;
       _frameCounter = 0;
+      _smoothingBuffer.clear(); // Clear smoothing buffer
     });
   }
 
@@ -215,6 +229,8 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     _lastAddedPoint = position;
     currentStroke = [position];
     _frameCounter = 0; // Reset frame counter
+    _smoothingBuffer.clear(); // Clear smoothing buffer for new stroke
+    _smoothingBuffer.add(position); // Add initial point
     
     // IMMEDIATE RENDER: Force update
     if (mounted) {
@@ -245,6 +261,29 @@ class _UltraFastDrawingState extends State<UltraFastDrawing> {
     currentStroke.clear();
     _lastRawPosition = null;
     _lastAddedPoint = null;
+    _smoothingBuffer.clear(); // Clear smoothing buffer
+  }
+  
+  // REAL-TIME SMOOTHING: Simple averaging to reduce bumps immediately
+  Offset _applyRealTimeSmoothing() {
+    if (_smoothingBuffer.length == 1) {
+      return _smoothingBuffer.first;
+    }
+    
+    // Simple weighted average for immediate smoothing
+    double totalX = 0.0;
+    double totalY = 0.0;
+    double totalWeight = 0.0;
+    
+    // Give more weight to recent points
+    for (int i = 0; i < _smoothingBuffer.length; i++) {
+      final weight = (i + 1).toDouble(); // More weight to recent points
+      totalX += _smoothingBuffer[i].dx * weight;
+      totalY += _smoothingBuffer[i].dy * weight;
+      totalWeight += weight;
+    }
+    
+    return Offset(totalX / totalWeight, totalY / totalWeight);
   }
   
   // EXTREME PERFORMANCE: Minimal stroke processing with curve smoothing
